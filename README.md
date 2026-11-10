@@ -20,6 +20,11 @@ save it in either format. Everything stays on your computer.
   - **New** starts an empty chart. Pick **ELD** or **Hatch** for it.
   - **Name** is the file name, and for ELD also the name the chart is listed under. Start it with
     `00 ` to put your chart at the top of ELD's list.
+  - **Edit…** (or double-click a thread, or select it and press Enter) changes one thread: its
+    number, name, brand and color. Pick the color with your system's color picker (**Pick color…**),
+    or type red, green and blue (0–255) or a hex value like `#C86438`; the swatch shows the result.
+    The number must be digits only and not already in the chart. For a Hatch chart, the name and brand
+    can't contain a comma.
   - **Remove** takes the selected threads out.
   - **Save** writes the chart. An opened chart saves in its own folder. A new one asks for a folder
     the first time. If you change the Name, it's saved under the new name and the old file is left
@@ -67,8 +72,8 @@ python3 -m unittest discover -s tests -t . -v
   invented (made-up brand, numbers and names) and built byte by byte by `tests/make_fixtures.py`
   without the app's own code, so the writer is checked against an independent build. A chart read and
   written back must be the same file, byte for byte.
-- `tests/test_rules_and_settings.py` — copying (no repeats), names, where a chart saves, settings.
-- `tests/test_app.py` — the window, with its dialogs stubbed; skipped where Tk or a display isn't
+- `tests/test_rules_and_settings.py` — copying (no repeats), checking an edited thread, names, where a chart saves, settings.
+- `tests/test_app.py` — the window and the Edit thread dialog, with the system dialogs stubbed; skipped where Tk or a display isn't
   available.
 - `tests/test_local_charts.py` — checks against real charts. Charts that come with the software, or
   that hold a thread maker's colors, are never committed here. To run these checks, put the charts in

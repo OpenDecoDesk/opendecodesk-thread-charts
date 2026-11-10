@@ -129,7 +129,7 @@ jobs:
           - **Windows:** `OpenDecoDesk-Thread-Charts-Windows.exe` — one portable file, nothing to install.
           - **macOS (Apple Silicon):** unzip `OpenDecoDesk-Thread-Charts-macOS-AppleSilicon.zip`. The app isn't signed yet: the first time, right-click it → Open. On an Intel Mac, run it from source (see the README).
 
-          **What it does:** opens Hatch .tch and ELD .tdb charts (including ELD's newer version-3 charts) as the source, with a filter by number or name. Copies the selected threads into a new chart or one you open, skipping any thread number already there. Saves as ELD (version 1, which ELD loads) or Hatch. Asks before replacing a file or dropping unsaved changes, and remembers the last chart, folder and format.
+          **What it does:** opens Hatch .tch and ELD .tdb charts (including ELD's newer version-3 charts) as the source, with a filter by number or name. Copies the selected threads into a new chart or one you open, skipping any thread number already there. Edit any thread in the chart you're building (number, name, brand, and color with a color picker or RGB / hex values). Saves as ELD (version 1, which ELD loads) or Hatch. Asks before replacing a file or dropping unsaved changes, and remembers the last chart, folder and format.
           NOTES
           gh release create "v$VERSION" --target "$GITHUB_SHA" \
             dist/OpenDecoDesk-Thread-Charts-Windows.exe \

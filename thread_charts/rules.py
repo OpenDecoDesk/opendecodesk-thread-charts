@@ -41,6 +41,46 @@ def check_name(name):
     return None
 
 
+def check_thread(number, name, brand, rgb, other_numbers, kind):
+    """None if a thread edited by hand can be kept in the destination, else the reason why not.
+    `other_numbers` are the numbers of the destination's other threads."""
+    number = number.strip()
+    if not number:
+        return "Give the thread a number."
+    if not number.isdigit():
+        return "The thread number can only have digits (0–9)."
+    if number in {n.strip() for n in other_numbers}:
+        return f"Thread {number} is already in this chart."
+    if len(rgb) != 3 or any(not isinstance(c, int) or not 0 <= c <= 255 for c in rgb):
+        return "Red, green and blue must each be a whole number from 0 to 255."
+    for label, value in (("name", name), ("brand", brand)):
+        if "\n" in value or "\r" in value:
+            return f"The {label} can't have a line break."
+        if kind == charts.HATCH and "," in value:
+            return f"The {label} can't have a comma (a Hatch chart can't hold one)."
+        if kind == charts.ELD:
+            try:
+                value.encode("latin-1")
+            except UnicodeEncodeError:
+                return f"The {label} can only use Latin-1 letters (no emoji or non-Latin scripts)."
+    return None
+
+
+def parse_hex(text):
+    """(r, g, b) from "#RRGGBB" or "RRGGBB" (any case), else None."""
+    t = text.strip().lstrip("#")
+    if len(t) != 6:
+        return None
+    try:
+        return tuple(int(t[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return None
+
+
+def to_hex(rgb):
+    return "#%02X%02X%02X" % tuple(rgb)
+
+
 def save_path(folder, name, kind):
     return os.path.join(folder, name + charts.EXTENSIONS[kind])
 

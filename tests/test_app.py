@@ -267,6 +267,149 @@ class AppTests(unittest.TestCase):
         self.app.new_dest()
         self.askyesnocancel.assert_not_called()
 
+    # ---- editing a destination thread ----------------------------------------------------
+    def fake_dialog(self, result):
+        """A stand-in for ThreadDialog that answers `result` (a function of the thread, or None)."""
+        seen = {}
+
+        class Fake:
+            def __init__(self, parent, thread, others, kind):
+                seen.update(thread=thread, others=others, kind=kind)
+                self.thread = thread
+
+            def show(self):
+                return result(self.thread) if result else None
+        return Fake, seen
+
+    def dest_with_threads(self):
+        self.app.load_source(self.path("sample_v1.tdb"))
+        self.app.new_dest()
+        self.app._select_all(self.app.source_tree)
+        self.app.copy_selected()
+        return self.app.dest_tree
+
+    def test_edit_button_needs_exactly_one_thread(self):
+        tree = self.dest_with_threads()
+        self.assertFalse(self.enabled(self.app.edit_btn))
+        tree.selection_set(tree.get_children()[1])
+        self.root.update()
+        self.assertTrue(self.enabled(self.app.edit_btn))
+        tree.selection_set(tree.get_children()[1:3])
+        self.root.update()
+        self.assertFalse(self.enabled(self.app.edit_btn))
+
+    def test_edit_replaces_the_thread_in_place(self):
+        tree = self.dest_with_threads()
+        tree.selection_set(tree.get_children()[1])
+        Fake, seen = self.fake_dialog(lambda t: charts.Thread("900199", "Snowdrift", (250, 251, 252), "Mine"))
+        self.app.edit_selected(dialog=Fake)
+        self.assertEqual(seen["thread"].number, "900102")
+        self.assertEqual(seen["kind"], charts.ELD)
+        self.assertNotIn("900102", seen["others"], "a thread may keep its own number")
+        self.assertEqual(self.numbers(tree), ["900101", "900199", "900107", "900110", "009001"])
+        row = tree.item(tree.get_children()[1])
+        self.assertEqual(row["values"][0], "Snowdrift")
+        self.assertEqual(row["values"][1], "250, 251, 252")
+        self.assertEqual(tree.selection(), (tree.get_children()[1],), "the edited row stays selected")
+        self.assertIn("Thread 900102 (now 900199) changed", self.app.status_var.get())
+        self.assertTrue(self.app.has_unsaved_changes())
+
+    def test_cancel_or_no_change_leaves_it_alone(self):
+        tree = self.dest_with_threads()
+        self.app.name_var.set("Saved")
+        self.assertTrue(self.app.save(folder=self.dir))
+        tree.selection_set(tree.get_children()[0])
+        for answer in (None, lambda t: t):
+            Fake, seen = self.fake_dialog(answer)
+            self.app.edit_selected(dialog=Fake)
+            self.assertFalse(self.app.has_unsaved_changes())
+        self.assertEqual(len(self.numbers(tree)), 5)
+
+    def test_double_click_edits_that_row(self):
+        tree = self.dest_with_threads()
+        self.root.update()
+        calls = []
+        with mock.patch.object(self.app, "edit_selected", lambda: calls.append(tree.selection())):
+            x, y, w, h = tree.bbox(tree.get_children()[2])
+            self.app._edit_clicked(mock.Mock(y=y + h // 2))
+        self.assertEqual(calls, [(tree.get_children()[2],)])
+
+    def test_edited_thread_is_saved(self):
+        tree = self.dest_with_threads()
+        tree.selection_set(tree.get_children()[0])
+        Fake, _ = self.fake_dialog(lambda t: charts.Thread(t.number, "Renamed", (9, 8, 7), t.brand))
+        self.app.edit_selected(dialog=Fake)
+        self.app.name_var.set("Edited")
+        self.assertTrue(self.app.save(folder=self.dir))
+        first = charts.read_chart(self.path("Edited.tdb")).threads[0]
+        self.assertEqual((first.number, first.name, first.rgb), ("900101", "Renamed", (9, 8, 7)))
+
+    # ---- the dialog itself ----------------------------------------------------------------
+    def dialog(self, kind=charts.ELD, others=("900002",)):
+        from thread_charts.thread_dialog import ThreadDialog
+        d = ThreadDialog(self.root, charts.Thread("900001", "Dawn", (10, 20, 30), "Sample Poly 40"),
+                         list(others), kind)
+        self.root.update()
+        return d
+
+    def test_dialog_starts_with_the_thread(self):
+        d = self.dialog()
+        self.assertEqual((d.number_var.get(), d.name_var.get(), d.brand_var.get()),
+                         ("900001", "Dawn", "Sample Poly 40"))
+        self.assertEqual(d.rgb(), (10, 20, 30))
+        self.assertEqual(d.hex_var.get(), "#0A141E")
+        self.assertEqual(d.swatch.cget("background").upper(), "#0A141E")
+        d.cancel()
+
+    def test_dialog_rgb_and_hex_follow_each_other(self):
+        d = self.dialog()
+        d.rgb_vars[0].set("255")
+        self.assertEqual(d.hex_var.get(), "#FF141E")
+        d.hex_var.set("#00ff80")
+        self.assertEqual(d.rgb(), (0, 255, 128))
+        self.assertEqual(d.swatch.cget("background").upper(), "#00FF80")
+        d.hex_var.set("#00f")              # half-typed: the values stay
+        self.assertEqual(d.rgb(), (0, 255, 128))
+        d.cancel()
+
+    def test_dialog_color_picker(self):
+        d = self.dialog()
+        with mock.patch("thread_charts.thread_dialog.colorchooser.askcolor",
+                        return_value=((200.0, 100.4, 0), "#c86400")) as ask:
+            d.pick()
+        self.assertEqual(ask.call_args.kwargs["color"], "#0A141E")
+        self.assertEqual(d.rgb(), (200, 100, 0))
+        self.assertEqual(d.hex_var.get(), "#C86400")
+        with mock.patch("thread_charts.thread_dialog.colorchooser.askcolor", return_value=(None, None)):
+            d.pick()                         # cancelled: nothing changes
+        self.assertEqual(d.rgb(), (200, 100, 0))
+        d.cancel()
+
+    def test_dialog_ok_returns_every_field(self):
+        d = self.dialog()
+        d.number_var.set(" 900009 ")
+        d.name_var.set("Dusk")
+        d.brand_var.set("Other Brand")
+        d.rgb_vars[2].set("99")
+        self.assertTrue(d.ok())
+        self.assertEqual(d.result, charts.Thread("900009", "Dusk", (10, 20, 99), "Other Brand"))
+
+    def test_dialog_refuses_bad_values(self):
+        d = self.dialog(kind=charts.HATCH)
+        for setter, value, words in ((d.number_var, "900002", "already"), (d.number_var, "9x", "digits"),
+                                     (d.name_var, "a,b", "comma")):
+            d.number_var.set("900001")
+            d.name_var.set("Dawn")
+            setter.set(value)
+            self.assertFalse(d.ok())
+            self.assertIn(words, d.error_var.get())
+        d.name_var.set("Dawn")
+        d.rgb_vars[1].set("300")
+        self.assertFalse(d.ok())
+        self.assertIn("0 to 255", d.error_var.get())
+        self.assertIsNone(d.result)
+        d.cancel()
+
     def test_header_shows_the_version(self):
         from thread_charts import __version__
         self.assertEqual(self.app.version_label.cget("text"), __version__)

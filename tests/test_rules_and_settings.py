@@ -61,6 +61,40 @@ class NameTests(unittest.TestCase):
         self.assertIn("Latin-1", rules.check_name("Snow ❄"))
 
 
+class ThreadEditTests(unittest.TestCase):
+    def check(self, number="900001", name="Dawn", brand="Sample Poly 40", rgb=(1, 2, 3), others=(), kind="eld"):
+        return rules.check_thread(number, name, brand, rgb, list(others), kind)
+
+    def test_good(self):
+        self.assertIsNone(self.check())
+        self.assertIsNone(self.check(number="009001", name="", brand=""))
+        self.assertIsNone(self.check(rgb=(0, 255, 128), kind="hatch"))
+        self.assertIsNone(self.check(name="Red, dark"), "ELD can hold a comma")
+
+    def test_number(self):
+        self.assertIn("number", self.check(number=" "))
+        self.assertIn("digits", self.check(number="90A1"))
+        self.assertIn("already", self.check(number="900002", others=[" 900002"]))
+
+    def test_rgb(self):
+        for rgb in ((256, 0, 0), (-1, 0, 0), (1, 2), (1.5, 2, 3)):
+            self.assertIn("0 to 255", self.check(rgb=rgb), rgb)
+
+    def test_text(self):
+        self.assertIn("comma", self.check(name="Red, dark", kind="hatch"))
+        self.assertIn("comma", self.check(brand="A,B", kind="hatch"))
+        self.assertIn("line break", self.check(name="a\nb"))
+        self.assertIn("Latin-1", self.check(name="Snow ❄"))
+        self.assertIsNone(self.check(name="Snow ❄", kind="hatch"), "Hatch is saved as UTF-16")
+
+    def test_hex(self):
+        self.assertEqual(rules.parse_hex("#0a14FF"), (10, 20, 255))
+        self.assertEqual(rules.parse_hex("0A14ff"), (10, 20, 255))
+        for bad in ("", "#12345", "#GG0000", "#1234567"):
+            self.assertIsNone(rules.parse_hex(bad), bad)
+        self.assertEqual(rules.to_hex((10, 20, 255)), "#0A14FF")
+
+
 class SaveTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

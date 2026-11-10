@@ -11,6 +11,7 @@ from . import __version__
 from . import charts
 from . import rules
 from . import settings as st
+from .thread_dialog import ThreadDialog
 
 APP_TITLE = "OpenDecoDesk Thread Charts"
 NAVY, GREY = "#1F2A44", "#6B7280"  # the OpenDecoDesk header's text
@@ -134,6 +135,8 @@ class App:
 
         self.dest_tree = self._tree(outer)
         self.dest_tree.master.grid(row=3, column=2, sticky="nsew")
+        self.dest_tree.bind("<Double-1>", self._edit_clicked)
+        self.dest_tree.bind("<Return>", lambda e: self.edit_selected())
 
         # Bottom: what happened, then Remove and Save.
         self.status_var = tk.StringVar(value="Open a source chart, then Browse for a destination or start a New one.")
@@ -141,10 +144,12 @@ class App:
             row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         bottom = ttk.Frame(outer)
         bottom.grid(row=4, column=2, sticky="e", pady=(8, 0))
+        self.edit_btn = ttk.Button(bottom, text="Edit…", command=self.edit_selected)
+        self.edit_btn.grid(row=0, column=0, padx=(0, 6))
         self.remove_btn = ttk.Button(bottom, text="Remove", command=self.remove_selected)
-        self.remove_btn.grid(row=0, column=0, padx=(0, 6))
+        self.remove_btn.grid(row=0, column=1, padx=(0, 6))
         self.save_btn = ttk.Button(bottom, text="Save", command=self.save)
-        self.save_btn.grid(row=0, column=1)
+        self.save_btn.grid(row=0, column=2)
 
         for tree in (self.source_tree, self.dest_tree):
             tree.bind("<<TreeviewSelect>>", lambda e: self._update_buttons())
@@ -373,6 +378,37 @@ class App:
                 msg += (f" From {', '.join(other)}: saved as ELD, they take this chart's name as their brand.")
         self.status(msg)
 
+    def _edit_clicked(self, event):
+        """Double-click on a destination thread edits it (not on the headings or the empty space)."""
+        row = self.dest_tree.identify_row(event.y)
+        if row:
+            self.dest_tree.selection_set(row)
+            self.edit_selected()
+        return "break"
+
+    def edit_selected(self, dialog=ThreadDialog):
+        """Edit the one destination thread selected: its number, name, brand and color."""
+        if not self.dest:
+            return
+        picked = self.dest_tree.selection()
+        if len(picked) != 1:
+            self.status("Select one thread on the right to edit.")
+            return
+        i = int(picked[0])
+        old = self.dest.threads[i]
+        others = [t.number for j, t in enumerate(self.dest.threads) if j != i]
+        new = dialog(self.root, old, others, self.dest.kind).show()
+        if new is None or new == old:
+            return
+        self.dest.threads[i] = new
+        self.dest.dirty = True
+        self._show_dest()
+        self.dest_tree.selection_set(str(i))
+        self.dest_tree.see(str(i))
+        self._update_buttons()
+        changed = f"Thread {old.number}" + (f" (now {new.number})" if new.number != old.number else "")
+        self.status(f"{changed} changed.")
+
     def remove_selected(self):
         if not self.dest:
             return
@@ -437,6 +473,7 @@ class App:
         self.copy_btn.state(["!disabled"] if (self.source and d and self.source_tree.selection())
                             else ["disabled"])
         self.remove_btn.state(["!disabled"] if (d and self.dest_tree.selection()) else ["disabled"])
+        self.edit_btn.state(["!disabled"] if (d and len(self.dest_tree.selection()) == 1) else ["disabled"])
         name_ok = d is not None and rules.check_name(self.name_var.get()) is None
         self.save_btn.state(["!disabled"] if name_ok else ["disabled"])
         for w in (self.name_entry,):
