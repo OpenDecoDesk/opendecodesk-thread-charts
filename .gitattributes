@@ -1,0 +1,3 @@
+# The test charts are exact bytes (a .tch with LF line ends is part of what the reader is tested on):
+# never convert their line endings on checkout.
+tests/fixtures/** binary
