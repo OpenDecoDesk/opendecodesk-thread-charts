@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+build/
+dist/
+*.zip
+.DS_Store
+# Real thread charts for local checks only (tests/test_local_charts.py): never committed
+local-fixtures/
