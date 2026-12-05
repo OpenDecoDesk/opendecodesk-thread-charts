@@ -123,6 +123,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'NOTES'
+          **New:** a new look, the same as OpenDecoDesk Stitch Analyzer and Machine Files. When a newer release is out, a bright orange **Click Here to Update to <version>** button appears at the top right: click it to download, install and start it. (This is the first release that can do that, so download this one by hand.)
+
           Copy threads between Hatch (.tch) and ELD (.tdb) thread charts: open any chart, pick threads, and copy them into a new or existing chart, saved in either format.
 
           **Downloads**

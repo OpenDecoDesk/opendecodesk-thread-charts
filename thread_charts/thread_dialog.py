@@ -5,9 +5,10 @@ import tkinter as tk
 from tkinter import colorchooser, ttk
 
 from . import charts
+from . import look
 from . import rules
 
-ERROR_RED = "#B42318"
+ERROR_RED = look.RED
 
 
 class ThreadDialog:
@@ -25,7 +26,8 @@ class ThreadDialog:
         top.title(f"Edit thread {thread.number}")
         top.transient(parent)
         top.resizable(False, False)
-        body = ttk.Frame(top, padding=14)
+        top.configure(background=look.BG)
+        body = ttk.Frame(top, padding=18)
         body.grid(row=0, column=0, sticky="nsew")
         body.columnconfigure(1, weight=1)
 
@@ -41,14 +43,14 @@ class ThreadDialog:
             self.entries[label] = e
         if kind == charts.ELD:
             ttk.Label(body, text="Saved as ELD, every thread's brand becomes the chart's Name.",
-                      foreground="#6B7280").grid(row=3, column=1, columnspan=2, sticky="w")
+                      style="Muted.TLabel").grid(row=3, column=1, columnspan=2, sticky="w")
 
         # Color: a large swatch, the picker, then R G B and hex.
         ttk.Label(body, text="Color:").grid(row=4, column=0, sticky="nw", pady=(10, 0), padx=(0, 8))
         color = ttk.Frame(body)
         color.grid(row=4, column=1, columnspan=2, sticky="w", pady=(10, 0))
         self.swatch = tk.Frame(color, width=72, height=48, highlightthickness=1,
-                               highlightbackground="#8A8F98", highlightcolor="#8A8F98")
+                               highlightbackground=look.BORDER, highlightcolor=look.BORDER)
         self.swatch.grid(row=0, column=0, rowspan=2, padx=(0, 10))
         self.pick_btn = ttk.Button(color, text="Pick color…", command=self.pick)
         self.pick_btn.grid(row=0, column=1, columnspan=4, sticky="w")
@@ -76,7 +78,7 @@ class ThreadDialog:
         buttons = ttk.Frame(body)
         buttons.grid(row=6, column=0, columnspan=3, sticky="e", pady=(10, 0))
         ttk.Button(buttons, text="Cancel", command=self.cancel).grid(row=0, column=0, padx=(0, 6))
-        self.ok_btn = ttk.Button(buttons, text="OK", command=self.ok, default="active")
+        self.ok_btn = ttk.Button(buttons, text="OK", command=self.ok, default="active", style="Primary.TButton")
         self.ok_btn.grid(row=0, column=1)
 
         top.bind("<Return>", lambda e: self.ok())

@@ -1,20 +1,25 @@
 """The window: a source chart on the left, the chart being built on the right, Copy between them."""
 
+import logging
 import os
+import queue
 import sys
 import tempfile
+import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
-from tkinter import font as tkfont
 
 from . import __version__
 from . import charts
+from . import look
 from . import rules
 from . import settings as st
+from . import update
 from .thread_dialog import ThreadDialog
 
+log = logging.getLogger("thread_charts")
+
 APP_TITLE = "OpenDecoDesk Thread Charts"
-NAVY, GREY = "#1F2A44", "#6B7280"  # the OpenDecoDesk header's text
 CHART_TYPES = [("Thread charts", "*.tdb *.tch *.TDB *.TCH"), ("ELD chart", "*.tdb *.TDB"),
                ("Hatch chart", "*.tch *.TCH")]
 FORMAT_LABELS = {charts.ELD: "ELD", charts.HATCH: "Hatch"}
@@ -37,16 +42,22 @@ class Destination:
 
 
 class App:
-    def __init__(self, root, settings_file=None):
+    def __init__(self, root, settings_file=None, updater=update, version=None, check_updates=True):
         self.root = root
+        self.updater = updater
+        self.version = version or __version__
+        self.available = None       # the newer release, once one is found
+        self.updating = False
+        self._events = queue.Queue()
         self.settings_file = settings_file
         self.settings = st.load(settings_file)
         self.source = None          # charts.Chart
         self.dest = None            # Destination
         self._swatches = {}         # rgb -> PhotoImage (kept, or Tk drops the image)
 
-        root.title(f"{APP_TITLE} {__version__}")
-        root.minsize(900, 500)
+        root.title(f"{APP_TITLE} {self.version}")
+        root.minsize(1000, 560)
+        look.apply(root)
         self._build()
         root.protocol("WM_DELETE_WINDOW", self.close_window)
         self._update_buttons()
@@ -54,12 +65,14 @@ class App:
         last = self.settings.get("lastSource") or ""
         if last and os.path.isfile(last):
             self.load_source(last, quiet=True)
+        self._poll_id = root.after(100, self._poll)
+        if check_updates:
+            self.check_for_update()
 
     # ---- layout --------------------------------------------------------------------------
     def _build(self):
         self._build_header()
-        ttk.Separator(self.root, orient="horizontal").grid(row=1, column=0, sticky="ew")
-        outer = ttk.Frame(self.root, padding=10)
+        outer = ttk.Frame(self.root, padding=(24, 16, 24, 14))
         outer.grid(row=2, column=0, sticky="nsew")
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(2, weight=1)
@@ -68,9 +81,9 @@ class App:
         outer.rowconfigure(3, weight=1)
 
         # Left: the source chart.
-        ttk.Label(outer, text="Source", font=self._head_fonts[3]).grid(row=0, column=0, sticky="w")
+        ttk.Label(outer, text="SOURCE", style="Section.TLabel").grid(row=0, column=0, sticky="w")
         row = ttk.Frame(outer)
-        row.grid(row=1, column=0, sticky="ew", pady=(4, 4))
+        row.grid(row=1, column=0, sticky="ew", pady=(6, 8))
         row.columnconfigure(0, weight=1)
         self.source_var = tk.StringVar()
         self.source_entry = ttk.Entry(row, textvariable=self.source_var)
@@ -80,14 +93,14 @@ class App:
         self.source_btn.grid(row=0, column=1, padx=(6, 0))
 
         row = ttk.Frame(outer)
-        row.grid(row=2, column=0, sticky="ew", pady=(0, 6))
+        row.grid(row=2, column=0, sticky="ew", pady=(0, 10))
         row.columnconfigure(1, weight=1)
         ttk.Label(row, text="Filter:").grid(row=0, column=0, padx=(0, 6))
         self.filter_var = tk.StringVar()
         self.filter_entry = ttk.Entry(row, textvariable=self.filter_var)
         self.filter_entry.grid(row=0, column=1, sticky="ew")
         self.filter_var.trace_add("write", lambda *a: self._show_source())
-        self.source_info = ttk.Label(row, text="", foreground=GREY)
+        self.source_info = ttk.Label(row, text="", style="Muted.TLabel")
         self.source_info.grid(row=0, column=2, padx=(8, 0))
 
         self.source_tree = self._tree(outer)
@@ -95,17 +108,17 @@ class App:
         self.source_tree.bind("<Double-1>", lambda e: self.copy_selected())
 
         # Middle: Copy.
-        mid = ttk.Frame(outer, padding=(10, 0))
+        mid = ttk.Frame(outer, padding=(16, 0))
         mid.grid(row=3, column=1, sticky="ns")
         mid.rowconfigure(0, weight=1)
         mid.rowconfigure(2, weight=1)
-        self.copy_btn = ttk.Button(mid, text="Copy  ▶", command=self.copy_selected)
+        self.copy_btn = ttk.Button(mid, text="Copy  ▶", command=self.copy_selected, style="Primary.TButton")
         self.copy_btn.grid(row=1, column=0)
 
         # Right: the chart being built.
-        ttk.Label(outer, text="Destination", font=self._head_fonts[3]).grid(row=0, column=2, sticky="w")
+        ttk.Label(outer, text="DESTINATION", style="Section.TLabel").grid(row=0, column=2, sticky="w")
         row = ttk.Frame(outer)
-        row.grid(row=1, column=2, sticky="ew", pady=(4, 4))
+        row.grid(row=1, column=2, sticky="ew", pady=(6, 8))
         row.columnconfigure(0, weight=1)
         self.dest_var = tk.StringVar()
         self.dest_entry = ttk.Entry(row, textvariable=self.dest_var)
@@ -117,7 +130,7 @@ class App:
         self.new_btn.grid(row=0, column=2, padx=(4, 0))
 
         row = ttk.Frame(outer)
-        row.grid(row=2, column=2, sticky="ew", pady=(0, 6))
+        row.grid(row=2, column=2, sticky="ew", pady=(0, 10))
         row.columnconfigure(5, weight=1)
         ttk.Label(row, text="Format:").grid(row=0, column=0, padx=(0, 4))
         self.format_var = tk.StringVar(value=self.settings.get("newFormat") or charts.ELD)
@@ -140,15 +153,15 @@ class App:
 
         # Bottom: what happened, then Remove and Save.
         self.status_var = tk.StringVar(value="Open a source chart, then Browse for a destination or start a New one.")
-        ttk.Label(outer, textvariable=self.status_var, anchor="w").grid(
-            row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        ttk.Label(outer, textvariable=self.status_var, anchor="w", style="Muted.TLabel").grid(
+            row=4, column=0, columnspan=2, sticky="ew", pady=(12, 0))
         bottom = ttk.Frame(outer)
-        bottom.grid(row=4, column=2, sticky="e", pady=(8, 0))
+        bottom.grid(row=4, column=2, sticky="e", pady=(12, 0))
         self.edit_btn = ttk.Button(bottom, text="Edit…", command=self.edit_selected)
         self.edit_btn.grid(row=0, column=0, padx=(0, 6))
         self.remove_btn = ttk.Button(bottom, text="Remove", command=self.remove_selected)
         self.remove_btn.grid(row=0, column=1, padx=(0, 6))
-        self.save_btn = ttk.Button(bottom, text="Save", command=self.save)
+        self.save_btn = ttk.Button(bottom, text="Save", command=self.save, style="Primary.TButton")
         self.save_btn.grid(row=0, column=2)
 
         for tree in (self.source_tree, self.dest_tree):
@@ -161,21 +174,12 @@ class App:
 
     def _build_header(self):
         """The row at the top, the same in every OpenDecoDesk app: the mark, the app's name, its version."""
-        head = ttk.Frame(self.root, padding=(10, 8))
-        head.grid(row=0, column=0, sticky="ew")
         self._mark_img = _mark_icon(self.root)
-        if self._mark_img is not None:
-            ttk.Label(head, image=self._mark_img).grid(row=0, column=0, padx=(0, 8))
-        base = tkfont.nametofont("TkDefaultFont").actual()
-        size = base["size"] + (2 if base["size"] > 0 else -2)  # a negative size is in pixels
-        self._head_fonts = [tkfont.Font(self.root, family=base["family"], size=size, weight="bold"),
-                            tkfont.Font(self.root, family=base["family"], size=size),
-                            tkfont.Font(self.root, family=base["family"], size=base["size"]),
-                            tkfont.Font(self.root, family=base["family"], size=base["size"], weight="bold")]
-        ttk.Label(head, text="OpenDecoDesk", font=self._head_fonts[0], foreground=NAVY).grid(row=0, column=1)
-        ttk.Label(head, text=" Thread Charts", font=self._head_fonts[1], foreground=NAVY).grid(row=0, column=2)
-        self.version_label = ttk.Label(head, text=__version__, font=self._head_fonts[2], foreground=GREY)
-        self.version_label.grid(row=0, column=3, padx=(12, 0))
+        head, self.version_label = look.header(self.root, "Thread Charts", self.version, self._mark_img)
+        # At the right-hand end, and only once a newer release has been found.
+        self.update_btn = look.AccentButton(head, command=self.install_update, font=self.root._look_fonts["update"])
+        self.update_btn.grid(row=0, column=5, sticky="e")
+        self.update_btn.grid_remove()
 
     def _tree(self, parent):
         """A thread list: the color swatch and number, the name, the RGB."""
@@ -183,12 +187,12 @@ class App:
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(0, weight=1)
         tree = ttk.Treeview(frame, columns=("name", "rgb"), show="tree headings", selectmode="extended")
-        tree.heading("#0", text="Number", anchor="w")
-        tree.column("#0", width=110, stretch=False)
-        tree.heading("name", text="Name", anchor="w")
+        tree.heading("#0", text="NUMBER", anchor="w")
+        tree.column("#0", width=130, stretch=False)
+        tree.heading("name", text="NAME", anchor="w")
         tree.column("name", width=170, anchor="w", stretch=True)
-        tree.heading("rgb", text="Color (RGB)", anchor="w")
-        tree.column("rgb", width=110, anchor="w", stretch=False)
+        tree.heading("rgb", text="COLOR (RGB)", anchor="w")
+        tree.column("rgb", width=130, anchor="w", stretch=False)
         bar = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=bar.set)
         tree.grid(row=0, column=0, sticky="nsew")
@@ -353,8 +357,97 @@ class App:
         return True
 
     def close_window(self):
+        if self.updating:
+            return  # the update closes the window itself
         if self.confirm_discard():
+            self._stop()
             self.root.destroy()
+
+    def _stop(self):
+        if getattr(self, "_poll_id", None):
+            try:
+                self.root.after_cancel(self._poll_id)
+            except tk.TclError:
+                pass
+            self._poll_id = None
+
+    # ---- updates ---------------------------------------------------------------------------
+    def _poll(self):
+        """Hands what the background work found to the window (Tk may only be touched from its own thread)."""
+        try:
+            while True:
+                kind, value = self._events.get_nowait()
+                if kind == "update":
+                    self._offer_update(value)
+                elif kind == "status":
+                    self.status(value)
+                elif kind == "installed":
+                    self._installed(*value)
+        except queue.Empty:
+            pass
+        self._poll_id = self.root.after(100, self._poll)
+
+    def check_for_update(self):
+        """Asks in the background whether there's a newer release; the window works meanwhile. A
+        failure (no internet) only goes in the log."""
+        events, updater, version = self._events, self.updater, self.version  # not the window: see below
+
+        def target():
+            try:
+                found = updater.check(version)
+            except Exception as e:  # noqa: BLE001 — never worth interrupting anyone
+                log.info("update check failed: %s", e)
+                return
+            if found:
+                events.put(("update", found))
+
+        # The thread gets only the queue: Tk objects freed on another thread abort the program.
+        self._checker = threading.Thread(target=target, daemon=True)
+        self._checker.start()
+
+    def _offer_update(self, info):
+        self.available = info
+        self.update_btn.configure(text=f"Click Here to Update to {info['version']}")
+        self.update_btn.grid()
+
+    def install_update(self):
+        """The update button: (after saving or dropping unsaved changes) download the newer release, put
+        it in place and start it, then close."""
+        if self.updating or not self.available or not self.confirm_discard():
+            return
+        info, updater, events = self.available, self.updater, self._events
+        self.updating = True
+        self.update_btn.state(["disabled"])
+        self.status(f"Downloading version {info['version']}…")
+
+        def target():
+            try:
+                result, error = updater.install(info, lambda msg: events.put(("status", msg))), None
+            except Exception as e:  # noqa: BLE001 — shown to the person
+                result, error = None, e
+            events.put(("installed", (result, error)))
+
+        self._installer = threading.Thread(target=target, daemon=True)
+        self._installer.start()
+
+    def _installed(self, result, error):
+        self._installer.join(5)
+        if error is None:
+            path, replaced = result
+            if not replaced:
+                messagebox.showinfo(APP_TITLE, "This copy couldn't be replaced where it is, so the new version "
+                                               f"is here:\n{path}\n\nUse that one from now on.", parent=self.root)
+            try:
+                self.updater.launch(path)
+            except RuntimeError as e:
+                error = e
+        if error is not None:
+            self.updating = False
+            self.update_btn.state(["!disabled"])
+            self._error("Update", str(error))
+            return
+        self._stop()
+        self.root.destroy()
 
     # ---- copy, remove, save --------------------------------------------------------------
     def copy_selected(self):
@@ -519,7 +612,7 @@ def self_test(root):
         src = os.path.join(tmp, "source.tch")
         with open(src, "wb") as fh:
             fh.write(charts.tch_bytes(threads))
-        app = App(root, settings_file=os.path.join(tmp, "settings.json"))
+        app = App(root, settings_file=os.path.join(tmp, "settings.json"), check_updates=False)
         root.update()
         if not app.load_source(src):
             problems.append("the source chart didn't open")
@@ -541,6 +634,7 @@ def self_test(root):
             if [(t.number, t.name, t.rgb) for t in back.threads] != [(t.number, t.name, t.rgb) for t in threads]:
                 problems.append(f"the {kind} chart didn't read back the same")
         root.update()
+        app._stop()
     return problems
 
 
@@ -558,5 +652,7 @@ def main(argv=None):
         print("self-test: " + ("ok" if not problems else "FAILED — " + "; ".join(problems)))
         root.destroy()
         sys.exit(1 if problems else 0)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    update.remove_replaced_copy()
     App(root)
     root.mainloop()

@@ -41,6 +41,7 @@ class AppTests(unittest.TestCase):
         self.root.update()
 
     def tearDown(self):
+        self.app._stop()
         for p in self.patches:
             p.stop()
         for widget in self.root.winfo_children():
@@ -409,6 +410,89 @@ class AppTests(unittest.TestCase):
         self.assertIn("0 to 255", d.error_var.get())
         self.assertIsNone(d.result)
         d.cancel()
+
+    # ---- updates ---------------------------------------------------------------------------
+    def make(self, updater, version="2026.11.10.01"):
+        self.app._stop()
+        for widget in self.root.winfo_children():
+            widget.destroy()
+        self.app = self.app_mod.App(self.root, settings_file=self.settings_file, updater=updater, version=version)
+        self.app._checker.join(5)
+        self.settle()
+        return self.app
+
+    def settle(self, until=lambda: True):
+        import time
+        end = time.time() + 5
+        while time.time() < end:
+            self.root.update()
+            if self.app._events.empty() and until():
+                return
+            time.sleep(0.02)
+
+    def test_update_button_appears_and_installs(self):
+        calls = []
+
+        class Updater:
+            def check(self, version):
+                return {"version": "2026.12.05.01"} if version == "2026.11.10.01" else None
+
+            def install(self, info, progress):
+                progress("Downloading version 2026.12.05.01… 50%")
+                calls.append("install")
+                return "/new/app", True
+
+            def launch(self, path):
+                calls.append(("launch", path))
+
+        app = self.make(Updater())
+        self.assertEqual(app.update_btn.winfo_manager(), "grid")
+        self.assertEqual(app.update_btn.cget("text"), "Click Here to Update to 2026.12.05.01")
+        from thread_charts import look
+        self.assertEqual(str(app.update_btn.cget("background")), look.ORANGE)
+        with mock.patch.object(self.root, "destroy") as destroy:
+            app.update_btn.invoke()
+            self.settle(lambda: destroy.called)
+        self.assertEqual(calls, ["install", ("launch", "/new/app")])
+        self.assertTrue(destroy.called)
+
+    def test_no_update_button_without_a_newer_release_or_internet(self):
+        class Offline:
+            def check(self, version):
+                raise OSError("no internet")
+
+        for updater in (self.app_mod.update, Offline()):
+            app = self.make(updater, version="dev" if updater is self.app_mod.update else "2026.11.10.01")
+            self.assertEqual(app.update_btn.winfo_manager(), "")
+
+    def test_update_asks_about_unsaved_changes_and_a_failure_leaves_it_open(self):
+        class Updater:
+            installs = 0
+
+            def check(self, version):
+                return {"version": "2026.12.05.01"}
+
+            def install(self, info, progress):
+                Updater.installs += 1
+                raise RuntimeError("The download didn't match")
+
+        app = self.make(Updater())
+        app.load_source(self.path("sample_v1.tdb"))
+        app.new_dest()
+        self.select([mf.V1_THREADS[0][0]])
+        app.copy_selected()
+        self.askyesnocancel.return_value = None  # Cancel
+        app.update_btn.invoke()
+        self.assertTrue(self.askyesnocancel.called)
+        self.assertEqual(Updater.installs, 0, "cancelled: nothing downloaded")
+        self.askyesnocancel.return_value = False  # don't save
+        with mock.patch.object(self.root, "destroy") as destroy:
+            app.update_btn.invoke()
+            self.settle(lambda: self.showerror.called)
+        self.assertEqual(Updater.installs, 1)
+        self.assertIn("didn't match", self.showerror.call_args[0][1])
+        self.assertFalse(destroy.called)
+        self.assertFalse(app.update_btn.instate(["disabled"]), "can be tried again")
 
     def test_header_shows_the_version(self):
         from thread_charts import __version__
