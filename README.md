@@ -102,6 +102,7 @@ build that isn't a release says `dev`.
 ## Build the apps yourself
 ```bash
 python3 -m pip install pyinstaller
+# on Windows also: python -m pip install certifi
 pyinstaller --noconfirm opendecodesk-thread-charts.spec
 ```
 A build made this way says `dev` for its version; only a release from CI carries a date version.
