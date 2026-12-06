@@ -150,11 +150,11 @@ class SettingsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "sub", "settings.json")
             self.assertEqual(settings.load(path), settings.defaults())
-            data = {"lastSource": "/x/a.tdb", "lastNewFolder": "/x", "newFormat": "hatch"}
+            data = {"lastSource": "/x/a.tdb", "lastNewFolder": "/x", "newFormat": "hatch", "checkUpdates": False}
             self.assertTrue(settings.save(data, path))
             self.assertEqual(settings.load(path), data)
             with open(path, "w", encoding="utf-8") as fh:
-                json.dump({"lastSource": 3, "newFormat": "pdf"}, fh)
+                json.dump({"lastSource": 3, "newFormat": "pdf", "checkUpdates": "no"}, fh)
             self.assertEqual(settings.load(path), settings.defaults())
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write("not json")

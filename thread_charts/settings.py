@@ -1,4 +1,5 @@
-"""Remembers the last source chart, the folder last used for a new chart and the last format, in a small
+"""Remembers the last source chart, the folder last used for a new chart, the last format
+and whether to look for a newer release on start, in a small
 JSON file in the user's settings folder."""
 
 import json
@@ -19,7 +20,7 @@ def settings_path():
 
 
 def defaults():
-    return {"lastSource": "", "lastNewFolder": "", "newFormat": "eld"}
+    return {"lastSource": "", "lastNewFolder": "", "newFormat": "eld", "checkUpdates": True}
 
 
 def load(path=None):
@@ -36,6 +37,8 @@ def load(path=None):
     for key in ("lastSource", "lastNewFolder"):
         if isinstance(saved.get(key), str):
             out[key] = saved[key]
+    if isinstance(saved.get("checkUpdates"), bool):
+        out["checkUpdates"] = saved["checkUpdates"]
     if saved.get("newFormat") in ("eld", "hatch"):
         out["newFormat"] = saved["newFormat"]
     return out
