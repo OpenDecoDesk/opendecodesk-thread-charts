@@ -491,8 +491,42 @@ class AppTests(unittest.TestCase):
             self.settle(lambda: self.showerror.called)
         self.assertEqual(Updater.installs, 1)
         self.assertIn("didn't match", self.showerror.call_args[0][1])
+        self.assertIn("antivirus", self.showerror.call_args[0][1], "says what may be blocking it")
+        self.assertIn("/releases/latest", self.showerror.call_args[0][1])
         self.assertFalse(destroy.called)
         self.assertFalse(app.update_btn.instate(["disabled"]), "can be tried again")
+
+    def test_the_startup_check_can_be_turned_off(self):
+        from thread_charts import settings
+        asked = []
+
+        class Updater:
+            def check(self, version):
+                asked.append(version)
+                return {"version": "2026.12.05.01"}
+
+        app = self.make(Updater())
+        self.assertEqual(len(asked), 1, "on by default")
+        self.assertTrue(app.check_updates_var.get())
+        app.check_updates_chk.invoke()
+        self.assertFalse(settings.load(self.settings_file)["checkUpdates"], "remembered")
+
+        asked.clear()
+        self.app._stop()
+        for widget in self.root.winfo_children():
+            widget.destroy()
+        self.app = app = self.app_mod.App(self.root, settings_file=self.settings_file, updater=Updater(),
+                                          version="2026.11.10.01")
+        self.settle()
+        self.assertEqual(asked, [], "not asked at startup")
+        self.assertFalse(app.check_updates_var.get())
+        self.assertEqual(app.update_btn.winfo_manager(), "")
+        app.check_updates_chk.invoke()  # turned back on: asks now
+        app._checker.join(5)
+        self.settle(lambda: app.update_btn.winfo_manager() == "grid")
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(app.update_btn.winfo_manager(), "grid")
+        self.assertTrue(settings.load(self.settings_file)["checkUpdates"])
 
     def test_header_shows_the_version(self):
         from thread_charts import __version__

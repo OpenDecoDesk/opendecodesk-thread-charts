@@ -66,7 +66,7 @@ class App:
         if last and os.path.isfile(last):
             self.load_source(last, quiet=True)
         self._poll_id = root.after(100, self._poll)
-        if check_updates:
+        if check_updates and self.settings.get("checkUpdates", True):
             self.check_for_update()
 
     # ---- layout --------------------------------------------------------------------------
@@ -180,6 +180,11 @@ class App:
         self.update_btn = look.AccentButton(head, command=self.install_update, font=self.root._look_fonts["update"])
         self.update_btn.grid(row=0, column=5, sticky="e")
         self.update_btn.grid_remove()
+        # Whether the app asks GitHub for a newer release each time it opens; ticking it asks straight away.
+        self.check_updates_var = tk.BooleanVar(value=bool(self.settings.get("checkUpdates", True)))
+        self.check_updates_chk = ttk.Checkbutton(head, text="Check for updates at startup",
+                                                 variable=self.check_updates_var, command=self._check_updates_changed)
+        self.check_updates_chk.grid(row=0, column=6, sticky="e", padx=(16, 0))
 
     def _tree(self, parent):
         """A thread list: the color swatch and number, the name, the RGB."""
@@ -405,6 +410,14 @@ class App:
         self._checker = threading.Thread(target=target, daemon=True)
         self._checker.start()
 
+    def _check_updates_changed(self):
+        on = bool(self.check_updates_var.get())
+        self.settings["checkUpdates"] = on
+        self._save_settings()
+        log.info("check for updates at startup: %s", "on" if on else "off")
+        if on and not self.available:
+            self.check_for_update()
+
     def _offer_update(self, info):
         self.available = info
         self.update_btn.configure(text=f"Click Here to Update to {info['version']}")
@@ -444,7 +457,7 @@ class App:
         if error is not None:
             self.updating = False
             self.update_btn.state(["!disabled"])
-            self._error("Update", str(error))
+            self._error("Update", update.failure_message(error))
             return
         self._stop()
         self.root.destroy()
