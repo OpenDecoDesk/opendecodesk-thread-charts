@@ -126,7 +126,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'NOTES'
-          **New:** a **Check for updates at startup** tick box at the top right (on unless you untick it), and a failed update now says that antivirus software may be blocking it and what to do.
+          **New:** click a column heading to sort either list (again for the other way round, a third time for the chart's own order), and a long message at the bottom now wraps instead of making the window wider.
 
           Copy threads between Hatch (.tch) and ELD (.tdb) thread charts: open any chart, pick threads, and copy them into a new or existing chart, saved in either format.
 
