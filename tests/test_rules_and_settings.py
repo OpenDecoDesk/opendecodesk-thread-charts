@@ -13,6 +13,30 @@ def t(number, brand="Sample Poly 40", name="", rgb=(1, 2, 3)):
     return Thread(number, name, rgb, brand)
 
 
+class SortTests(unittest.TestCase):
+    def order(self, threads, *how):
+        return [i for i, _ in rules.sort_threads(list(enumerate(threads)), *how)]
+
+    def test_numbers_sort_as_numbers(self):
+        threads = [t("10"), t("9"), t("0100"), t("A2")]
+        self.assertEqual(self.order(threads, "number"), [1, 0, 2, 3])
+        self.assertEqual(self.order(threads, "number", True), [3, 2, 0, 1])
+        self.assertEqual(self.order(threads, None), [0, 1, 2, 3])
+
+    def test_names_ignore_case_and_equal_ones_keep_their_order(self):
+        threads = [t("1", name="blue 10"), t("2", name="Blue 2"), t("3", name="amber"), t("4", name="Amber")]
+        self.assertEqual(self.order(threads, "name"), [2, 3, 1, 0])
+
+    def test_colors_sort_by_their_values(self):
+        threads = [t("1", rgb=(100, 0, 0)), t("2", rgb=(20, 5, 0)), t("3", rgb=(20, 0, 9))]
+        self.assertEqual(self.order(threads, "rgb"), [2, 1, 0])
+
+    def test_a_long_list_of_numbers_is_cut_short(self):
+        self.assertEqual(rules.list_numbers(["1", "2"]), "1, 2")
+        text = rules.list_numbers([str(n) for n in range(100, 125)])
+        self.assertTrue(text.endswith("118, 119 and 5 more"), text)
+
+
 class CopyTests(unittest.TestCase):
     def test_appends_in_selection_order(self):
         dest = [t("900001")]

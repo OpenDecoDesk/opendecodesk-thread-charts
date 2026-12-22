@@ -22,6 +22,7 @@ log = logging.getLogger("thread_charts")
 APP_TITLE = "OpenDecoDesk Thread Charts"
 CHART_TYPES = [("Thread charts", "*.tdb *.tch *.TDB *.TCH"), ("ELD chart", "*.tdb *.TDB"),
                ("Hatch chart", "*.tch *.TCH")]
+HEADINGS = {"number": "NUMBER", "name": "NAME", "rgb": "COLOR (RGB)"}
 FORMAT_LABELS = {charts.ELD: "ELD", charts.HATCH: "Hatch"}
 
 
@@ -54,11 +55,15 @@ class App:
         self.source = None          # charts.Chart
         self.dest = None            # Destination
         self._swatches = {}         # rgb -> PhotoImage (kept, or Tk drops the image)
+        self._sorts = {}            # list -> (column, descending); a list not here is in chart order
 
         root.title(f"{APP_TITLE} {self.version}")
         root.minsize(1000, 560)
         look.apply(root)
         self._build()
+        # Hold the window at its opening size, so that nothing shown later (a long message) resizes it.
+        root.update_idletasks()
+        root.geometry(f"{max(root.winfo_reqwidth(), 1000)}x{max(root.winfo_reqheight(), 560)}")
         root.protocol("WM_DELETE_WINDOW", self.close_window)
         self._update_buttons()
 
@@ -103,9 +108,9 @@ class App:
         self.source_info = ttk.Label(row, text="", style="Muted.TLabel")
         self.source_info.grid(row=0, column=2, padx=(8, 0))
 
-        self.source_tree = self._tree(outer)
+        self.source_tree = self._tree(outer, self._show_source)
         self.source_tree.master.grid(row=3, column=0, sticky="nsew")
-        self.source_tree.bind("<Double-1>", lambda e: self.copy_selected())
+        self.source_tree.bind("<Double-1>", self._copy_clicked)
 
         # Middle: Copy.
         mid = ttk.Frame(outer, padding=(16, 0))
@@ -146,15 +151,19 @@ class App:
         self.name_entry.grid(row=0, column=5, sticky="ew")
         self.name_var.trace_add("write", lambda *a: self._update_buttons())
 
-        self.dest_tree = self._tree(outer)
+        self.dest_tree = self._tree(outer, self._fill_dest)
         self.dest_tree.master.grid(row=3, column=2, sticky="nsew")
         self.dest_tree.bind("<Double-1>", self._edit_clicked)
         self.dest_tree.bind("<Return>", lambda e: self.edit_selected())
 
         # Bottom: what happened, then Remove and Save.
         self.status_var = tk.StringVar(value="Open a source chart, then Browse for a destination or start a New one.")
-        ttk.Label(outer, textvariable=self.status_var, anchor="w", style="Muted.TLabel").grid(
-            row=4, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        # width=1: the label asks for next to no width, so a long message wraps in the space there is
+        # instead of widening the list above it.
+        self.status_label = ttk.Label(outer, textvariable=self.status_var, anchor="w", justify="left", width=1,
+                                      style="Muted.TLabel")
+        self.status_label.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        self.status_label.bind("<Configure>", lambda e: self.status_label.configure(wraplength=e.width))
         bottom = ttk.Frame(outer)
         bottom.grid(row=4, column=2, sticky="e", pady=(12, 0))
         self.edit_btn = ttk.Button(bottom, text="Edit…", command=self.edit_selected)
@@ -186,23 +195,40 @@ class App:
                                                  variable=self.check_updates_var, command=self._check_updates_changed)
         self.check_updates_chk.grid(row=0, column=6, sticky="e", padx=(16, 0))
 
-    def _tree(self, parent):
-        """A thread list: the color swatch and number, the name, the RGB."""
+    def _tree(self, parent, refill):
+        """A thread list: the color swatch and number, the name, the RGB. A click on a heading sorts by it;
+        `refill` shows the list again in its new order."""
         frame = ttk.Frame(parent)
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(0, weight=1)
         tree = ttk.Treeview(frame, columns=("name", "rgb"), show="tree headings", selectmode="extended")
-        tree.heading("#0", text="NUMBER", anchor="w")
+        for column, text in HEADINGS.items():
+            tree.heading(self._tree_column(column), text=text, anchor="w",
+                         command=lambda c=column: self._sort_by(tree, c, refill))
         tree.column("#0", width=130, stretch=False)
-        tree.heading("name", text="NAME", anchor="w")
         tree.column("name", width=170, anchor="w", stretch=True)
-        tree.heading("rgb", text="COLOR (RGB)", anchor="w")
         tree.column("rgb", width=130, anchor="w", stretch=False)
         bar = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=bar.set)
         tree.grid(row=0, column=0, sticky="nsew")
         bar.grid(row=0, column=1, sticky="ns")
         return tree
+
+    @staticmethod
+    def _tree_column(column):
+        return "#0" if column == "number" else column
+
+    def _sort_by(self, tree, column, refill):
+        """A heading was clicked: sort by it, then the other way round, then back to the chart's own order.
+        Only what's shown is sorted, never the chart."""
+        now = self._sorts.pop(tree, None)
+        if now != (column, True):
+            self._sorts[tree] = (column, now == (column, False))
+        by, descending = self._sorts.get(tree, (None, False))
+        for c, text in HEADINGS.items():
+            arrow = (" ▼" if descending else " ▲") if c == by else ""
+            tree.heading(self._tree_column(c), text=text + arrow)
+        refill()
 
     def _swatch(self, rgb):
         """A small square of the thread's color with a grey edge (so white shows on white)."""
@@ -215,10 +241,11 @@ class App:
         return img
 
     def _fill(self, tree, threads, keep_selection=True):
-        """Show `threads` (index, Thread) in `tree`; rows that stay keep their selection."""
+        """Show `threads` (index, Thread) in `tree`, in the order its headings ask for; rows that stay
+        keep their selection."""
         selected = set(tree.selection()) if keep_selection else set()
         tree.delete(*tree.get_children())
-        for i, t in threads:
+        for i, t in rules.sort_threads(threads, *self._sorts.get(tree, (None, False))):
             iid = str(i)
             tree.insert("", "end", iid=iid, text=f" {t.number}", image=self._swatch(t.rgb),
                         values=(t.name, "%d, %d, %d" % t.rgb))
@@ -326,8 +353,11 @@ class App:
         self.status(f"Opened {os.path.basename(path)} as the destination: {len(chart.threads)} threads.")
         return True
 
+    def _fill_dest(self, keep_selection=True):
+        self._fill(self.dest_tree, list(enumerate(self.dest.threads)) if self.dest else [], keep_selection)
+
     def _show_dest(self):
-        self._fill(self.dest_tree, list(enumerate(self.dest.threads)) if self.dest else [], keep_selection=False)
+        self._fill_dest(keep_selection=False)
         if self.dest and self.dest.threads:
             self.dest_tree.see(str(len(self.dest.threads) - 1))
         self._update_buttons()
@@ -476,7 +506,7 @@ class App:
         self._show_dest()
         msg = f"{len(added)} copied"
         if skipped:
-            msg += f", {len(skipped)} skipped ({', '.join(skipped)} already in the destination)"
+            msg += f", {len(skipped)} skipped ({rules.list_numbers(skipped)} already in the destination)"
         msg += "."
         if self.dest.kind == charts.ELD:
             other = rules.brands_differ(self.name_var.get(), added)
@@ -484,13 +514,29 @@ class App:
                 msg += (f" From {', '.join(other)}: saved as ELD, they take this chart's name as their brand.")
         self.status(msg)
 
+    def _copy_clicked(self, event):
+        """Double-click on a source thread copies (not on the headings, which sort, or the empty space)."""
+        if self.source_tree.identify_row(event.y):
+            self.copy_selected()
+            return None
+        return self._heading_clicked(self.source_tree, event)
+
+    @staticmethod
+    def _heading_clicked(tree, event):
+        """The second of two quick clicks on a heading sorts again, like any other click there. Tk 9.1
+        ignores it by itself (Tk 8.6 doesn't), so it's passed on as an ordinary press."""
+        if tree.identify_region(event.x, event.y) == "heading":
+            tree.tk.call("ttk::treeview::Press", tree, event.x, event.y)
+        return "break"
+
     def _edit_clicked(self, event):
         """Double-click on a destination thread edits it (not on the headings or the empty space)."""
         row = self.dest_tree.identify_row(event.y)
         if row:
             self.dest_tree.selection_set(row)
             self.edit_selected()
-        return "break"
+            return "break"
+        return self._heading_clicked(self.dest_tree, event)
 
     def edit_selected(self, dialog=ThreadDialog):
         """Edit the one destination thread selected: its number, name, brand and color."""
