@@ -106,6 +106,73 @@ class AppTests(unittest.TestCase):
         again = self.app_mod.App(self.root, settings_file=self.settings_file)
         self.assertEqual(len(again.source.threads), len(mf.V3_THREADS))
 
+    # ---- sorting -------------------------------------------------------------------------
+    def click_heading(self, tree, column):
+        self.root.tk.call(tree.heading(column, "command"))
+        self.root.update()
+
+    def test_headings_sort_up_down_and_back(self):
+        self.app.load_source(self.path("sample_40.tch"))
+        tree = self.app.source_tree
+        threads = self.app.source.threads
+        in_file = [t.number for t in threads]
+        self.click_heading(tree, "name")
+        by_name = [t.number for t in sorted(threads, key=lambda t: t.name.casefold())]
+        self.assertEqual(self.numbers(tree), by_name)
+        self.assertEqual(tree.heading("name", "text"), "NAME ▲")
+        self.click_heading(tree, "name")
+        self.assertEqual(self.numbers(tree), by_name[::-1])
+        self.assertEqual(tree.heading("name", "text"), "NAME ▼")
+        self.click_heading(tree, "name")
+        self.assertEqual(self.numbers(tree), in_file)
+        self.assertEqual(tree.heading("name", "text"), "NAME")
+        self.click_heading(tree, "rgb")
+        self.click_heading(tree, "#0")
+        self.assertEqual(self.numbers(tree), sorted(in_file))
+        self.assertEqual(tree.heading("rgb", "text"), "COLOR (RGB)")
+        self.app.filter_var.set("9003")
+        self.assertEqual(self.numbers(tree), ["900301", "900302", "900303", "900304"])
+
+    def test_sorting_the_destination_leaves_the_chart_alone(self):
+        self.app.open_dest(self.path("sample_v1.tdb"))
+        tree = self.app.dest_tree
+        in_file = [t.number for t in self.app.dest.threads]
+        tree.selection_set("1")
+        self.click_heading(tree, "#0")
+        self.click_heading(tree, "#0")
+        self.assertEqual(self.numbers(tree), sorted(in_file, reverse=True))
+        self.assertEqual([tree.item(i, "text").strip() for i in tree.selection()], [in_file[1]])
+        self.assertEqual([t.number for t in self.app.dest.threads], in_file)
+        self.assertFalse(self.app.has_unsaved_changes())
+        self.app.remove_selected()   # the selected thread goes, not the one at its place in the list
+        self.assertEqual([t.number for t in self.app.dest.threads], in_file[:1] + in_file[2:])
+
+    def test_double_click_on_a_heading_does_not_copy(self):
+        self.app.load_source(self.path("sample_v1.tdb"))
+        self.app.new_dest()
+        self.select(["900101"])
+        with mock.patch.object(self.app.source_tree, "identify_row", return_value=""):
+            self.app._copy_clicked(mock.Mock(x=5, y=-5))
+        self.assertEqual(self.app.dest.threads, [])
+        with mock.patch.object(self.app.source_tree, "identify_row", return_value="0"):
+            self.app._copy_clicked(mock.Mock(x=5, y=50))
+        self.assertEqual(len(self.app.dest.threads), 1)
+
+    # ---- the status message --------------------------------------------------------------
+    def test_a_long_message_wraps_and_the_window_stays_the_same_size(self):
+        self.app.status("Short.")
+        self.root.update()
+        size = (self.root.winfo_width(), self.root.winfo_height())
+        widths = (self.app.source_tree.winfo_width(), self.app.dest_tree.winfo_width())
+        needs = self.root.winfo_reqwidth()
+        line = self.app.status_label.winfo_reqheight()
+        self.app.status("A long message " * 30)
+        self.root.update()
+        self.assertEqual((self.root.winfo_width(), self.root.winfo_height()), size)
+        self.assertEqual((self.app.source_tree.winfo_width(), self.app.dest_tree.winfo_width()), widths)
+        self.assertEqual(self.root.winfo_reqwidth(), needs)
+        self.assertGreater(self.app.status_label.winfo_reqheight(), line)
+
     # ---- copy ----------------------------------------------------------------------------
     def test_copy_is_disabled_until_there_is_a_destination(self):
         self.app.load_source(self.path("sample_v1.tdb"))

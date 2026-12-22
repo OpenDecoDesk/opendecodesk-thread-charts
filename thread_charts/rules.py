@@ -1,11 +1,36 @@
 """The copy and save rules, kept apart from the window so they can be tested without Tk."""
 
 import os
+import re
 import tempfile
 
 from . import charts
 
 BAD_NAME_CHARS = '\\/:*?"<>|'
+MAX_LISTED = 20  # thread numbers named in one message
+
+
+def _natural(text):
+    """A sort key that ignores case and takes runs of digits as numbers: "9" before "10"."""
+    return [int(part) if i % 2 else part.casefold() for i, part in enumerate(re.split(r"(\d+)", text.strip()))]
+
+
+SORT_KEYS = {"number": lambda t: _natural(t.number), "name": lambda t: _natural(t.name), "rgb": lambda t: t.rgb}
+
+
+def sort_threads(rows, column, descending=False):
+    """`rows` of (index, Thread) in the order of `column`; equal ones keep their order. With no column,
+    the chart's own order."""
+    if column is None:
+        return list(rows)
+    key = SORT_KEYS[column]
+    return sorted(rows, key=lambda row: key(row[1]), reverse=descending)
+
+
+def list_numbers(numbers):
+    """The numbers for a message, the first MAX_LISTED of them when there are more."""
+    more = len(numbers) - MAX_LISTED
+    return ", ".join(numbers[:MAX_LISTED]) + (f" and {more} more" if more > 0 else "")
 
 
 def copy_threads(dest_threads, selected):

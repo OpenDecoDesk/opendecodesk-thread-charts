@@ -11,9 +11,13 @@ save it in either format. Everything stays on your computer.
   (or type a path and press Enter). **Filter** narrows the list as you type, by thread number or name.
   Select threads with Shift-click, and Cmd-click (Ctrl-click on Windows); Cmd/Ctrl+A selects every
   thread showing.
+- **Sort** either list by clicking a column heading: once for ascending, again for descending, a third
+  time for the chart's own order. Sorting the right-hand list only changes what you see; the chart is
+  saved in its own order. Threads copied from a sorted list go over in the order they show.
 - **Copy ▶** (or double-click a thread) adds the selected threads that are showing to the end of
   the chart on the right. Each one keeps its number, name and color. A thread whose number is already
-  in that chart is skipped, never added twice, and the line at the bottom says which were skipped.
+  in that chart is skipped, never added twice, and the message at the bottom says which were skipped
+  (the first 20, if there are more).
 - **Right, the destination:**
   - **Browse…** opens a chart to add to, for example to add new cones after an order. It's saved in
     its own format.
